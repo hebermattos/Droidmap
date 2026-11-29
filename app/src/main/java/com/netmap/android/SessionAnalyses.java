@@ -38,7 +38,7 @@ final class SessionAnalyses {
     }
     static String status(String tool, List<DeviceEvidence.Observation> observations, boolean cancelled) {
         if (cancelled) return "cancelled";
-        boolean complete = false, failed = false;
+        boolean complete = false, failed = false, partial = false;
         for (DeviceEvidence.Observation item:observations) {
             if(tool.equals("httpx") && item.source.startsWith("HTTPX tcp/") && item.field.equals("scanStatus")) {
                 complete |= item.value.equals("completed");
@@ -47,14 +47,16 @@ final class SessionAnalyses {
                 String[] parts=item.value.split(" • ");
                 String status=parts.length>1?parts[1]:"";
                 complete |= status.equals("completed");
-                failed |= !status.equals("completed");
+                partial |= status.equals("partial")||status.equals("incomplete");
+                failed |= !status.equals("completed")&&!status.equals("partial")&&!status.equals("incomplete");
             } else if (tool.equals("nmap") && item.source.startsWith("Nmap") && item.field.equals("scanStatus")) {
                 ReportPresentation.Status status=ReportPresentation.status(item.value);
                 complete |= status==ReportPresentation.Status.COMPLETED;
-                failed |= status!=ReportPresentation.Status.COMPLETED;
+                partial |= status==ReportPresentation.Status.PARTIAL;
+                failed |= status!=ReportPresentation.Status.COMPLETED&&status!=ReportPresentation.Status.PARTIAL;
             }
         }
-        return failed || !complete ? "failed" : "completed";
+        return failed ? (complete||partial?"partial":"failed") : partial?"partial":complete?"completed":"failed";
     }
     static JSONObject append(JSONObject baseline, JSONObject session, JSONObject run) throws Exception {
         if (!sameDiscovery(baseline,session)) session=null;
