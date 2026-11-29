@@ -58,6 +58,12 @@ final class NmapXmlParser {
         }
 
     }
+    static void requireFinished(String xml)throws Exception {
+        Document doc=parseDocument(xml);
+        NodeList finished=doc.getElementsByTagName("finished");
+        if(finished.getLength()!=1||!"success".equals(((Element)finished.item(0)).getAttribute("exit")))
+            throw new IOException("Nmap XML has no successful completion marker");
+    }
     private static Document parseDocument(String xml)throws Exception {
         if(xml==null||xml.length()>1024*1024)throw new IOException("Nmap XML is missing or too large");
         // Android's factory does not support the Xerces DTD/entity feature flags.
