@@ -48,6 +48,7 @@ final class NmapEnricher {
                 LinkedHashSet<Integer> selected=target.getValue();
                 evidence.nmapStatus(host,"Nmap","Running service detection");progress.accept("Nmap • "+host+" • Starting service detection");
                 String xml=runner.scan(binary.getAbsolutePath(),data.getAbsolutePath(),host,selected,plan.timeoutMs);
+                NmapXmlParser.requireFinished(xml);
                 try {NmapXmlParser.parse(xml,evidence);}
                 catch(Exception parseError) {throw new IOException("Nmap process finished, but XML processing failed: "+parseError.getMessage(),parseError);} List<String> serviceFailures=lastExecution.get()==null?Collections.emptyList():NmapScriptPlanner.failures(lastExecution.get().stdout,lastExecution.get().stderr);
                 evidence.nmapStatus(host,"Nmap",serviceFailures.isEmpty()?"Completed":"Partial: "+serviceFailures.size()+" NSE script failure(s)"); enriched++;
@@ -78,6 +79,7 @@ final class NmapEnricher {
                     runner.selectVulnerabilityScripts(selection);
                     progress.accept("Nmap • "+host+" • Safe script selection: "+NmapScriptPlanner.specializations(openPorts,evidence.observations(host)));
                     String vulnXml=runner.vulnerabilityScan(binary.getAbsolutePath(),data.getAbsolutePath(),host,openPorts,plan.timeoutMs);
+                    NmapXmlParser.requireFinished(vulnXml);
                     try {NmapXmlParser.parseVulnerabilities(vulnXml,evidence,openPorts);}
                     catch(Exception parseError) {throw new IOException("Nmap process finished, but vulnerability XML processing failed: "+parseError.getMessage(),parseError);}
                     List<String> failures=lastExecution.get()==null?Collections.emptyList():NmapScriptPlanner.failures(lastExecution.get().stdout,lastExecution.get().stderr);
