@@ -130,7 +130,9 @@ final class NmapRunner {
             if(stdout.truncated()||stderr.truncated())throw new IOException("Nmap output exceeds configured limit");
             // XML remains machine-readable; stdout is Nmap's normal human-readable output.
             try(InputStream input=new FileInputStream(xmlOutput)) {
-                return readBounded(input,templates.maximumOutputBytes);
+                String xml=readBounded(input,templates.maximumOutputBytes);
+                if(xml.trim().isEmpty())throw new IOException("Nmap XML is empty");
+                return xml;
             }
         } catch(Exception failure) {
             error=failure.getMessage()==null?failure.getClass().getSimpleName():failure.getMessage();
