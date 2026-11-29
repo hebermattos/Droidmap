@@ -49,7 +49,8 @@ final class NmapEnricher {
                 evidence.nmapStatus(host,"Nmap","Running service detection");progress.accept("Nmap • "+host+" • Starting service detection");
                 String xml=runner.scan(binary.getAbsolutePath(),data.getAbsolutePath(),host,selected,plan.timeoutMs);
                 try {NmapXmlParser.parse(xml,evidence);}
-                catch(Exception parseError) {throw new IOException("Nmap process finished, but XML processing failed: "+parseError.getMessage(),parseError);} evidence.nmapStatus(host,"Nmap","Completed"); enriched++;
+                catch(Exception parseError) {throw new IOException("Nmap process finished, but XML processing failed: "+parseError.getMessage(),parseError);} List<String> serviceFailures=lastExecution.get()==null?Collections.emptyList():NmapScriptPlanner.failures(lastExecution.get().stdout,lastExecution.get().stderr);
+                evidence.nmapStatus(host,"Nmap",serviceFailures.isEmpty()?"Completed":"Partial: "+serviceFailures.size()+" NSE script failure(s)"); enriched++;
                 LinkedHashSet<Integer> openPorts=new LinkedHashSet<>();
                 for(DeviceEvidence.Observation item:evidence.observations(host)) {
                     if(!item.source.equals("Nmap")||!item.field.equals("openPort")||!item.value.endsWith("/tcp")) continue;
