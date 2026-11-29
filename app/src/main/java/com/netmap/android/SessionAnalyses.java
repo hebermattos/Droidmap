@@ -56,7 +56,7 @@ final class SessionAnalyses {
                 failed |= status!=ReportPresentation.Status.COMPLETED&&status!=ReportPresentation.Status.PARTIAL;
             }
         }
-        return failed ? (complete||partial?"partial":"failed") : partial?"partial":complete?"completed":"failed";
+        return failed?"failed":partial?"partial":complete?"completed":"failed";
     }
     static JSONObject append(JSONObject baseline, JSONObject session, JSONObject run) throws Exception {
         if (!sameDiscovery(baseline,session)) session=null;
