@@ -26,12 +26,11 @@ final class NmapXmlParser {
                 }
                 continue;
             }
-            if(!"open".equals(state.getAttribute("state")))continue;String number=port.getAttribute("portid");evidence.add(ip,"Nmap","openPort",number+"/"+port.getAttribute("protocol"));NodeList services=port.getElementsByTagName("service");if(services.getLength()==0)continue;Element service=(Element)services.item(0);String name=service.getAttribute("name"),product=service.getAttribute("product"),version=service.getAttribute("version");if("http".equals(name)&&"ssl".equals(service.getAttribute("tunnel")))name="https";if(!name.isEmpty())evidence.add(ip,"Nmap service "+number,"serviceName",name);if("tcpwrapped".equals(name))evidence.add(ip,"Nmap service "+number,"identification","Unidentified service: TCP accepted then closed; protocol not confirmed");String banner=(product+" "+version).trim();if(!banner.isEmpty())evidence.add(ip,"Nmap service "+number,"banner",banner);}
+            if(!"open".equals(state.getAttribute("state")))continue;String number=port.getAttribute("portid");evidence.add(ip,"Nmap","openPort",number+"/"+port.getAttribute("protocol"));NodeList services=port.getElementsByTagName("service");if(services.getLength()==0)continue;Element service=(Element)services.item(0);String name=service.getAttribute("name"),product=service.getAttribute("product"),version=service.getAttribute("version");if("http".equals(name)&&"ssl".equals(service.getAttribute("tunnel")))name="https";if(!name.isEmpty())evidence.add(ip,"Nmap service "+number,"serviceName",name);if("table".equals(service.getAttribute("method")))evidence.add(ip,"Nmap service "+number,"identificationMethod","table");if("tcpwrapped".equals(name))evidence.add(ip,"Nmap service "+number,"identification","Unidentified service: TCP accepted then closed; protocol not confirmed");String banner=(product+" "+version).trim();if(!banner.isEmpty())evidence.add(ip,"Nmap service "+number,"banner",banner);}
             if(filteredCount>0) evidence.add(ip,"Nmap","filteredPorts",filteredCount+" TCP filtered: "+filteredDetails.toString()+(filteredCount>12?", ...":"")+". No confirmed-open service; reason may indicate firewall or no response.");
         }
     }
     static void parseVulnerabilities(String xml,DeviceEvidence evidence,java.util.Collection<Integer> targetPorts)throws Exception{
-        if(xml==null||xml.isEmpty())return;
         Document doc=parseDocument(xml);NodeList hosts=doc.getElementsByTagName("host");
         for(int i=0;i<hosts.getLength();i++){Element host=(Element)hosts.item(i);String ip="";NodeList addresses=host.getElementsByTagName("address");for(int j=0;j<addresses.getLength();j++){Element a=(Element)addresses.item(j);String type=a.getAttribute("addrtype");if("ipv4".equals(type)||"ipv6".equals(type)){ip=a.getAttribute("addr");break;}}ip=evidence.resolveHost(ip);if(ip==null||ip.isEmpty())continue;
             boolean eligible=false;
@@ -58,6 +57,12 @@ final class NmapXmlParser {
             }
         }
 
+    }
+    static void requireFinished(String xml)throws Exception {
+        Document doc=parseDocument(xml);
+        NodeList finished=doc.getElementsByTagName("finished");
+        if(finished.getLength()!=1||!"success".equals(((Element)finished.item(0)).getAttribute("exit")))
+            throw new IOException("Nmap XML has no successful completion marker");
     }
     private static Document parseDocument(String xml)throws Exception {
         if(xml==null||xml.length()>1024*1024)throw new IOException("Nmap XML is missing or too large");

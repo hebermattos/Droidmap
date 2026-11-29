@@ -2,7 +2,7 @@
 
 Snifkit is a standalone Android app for discovering devices on a local Wi-Fi network and nearby Bluetooth devices. It combines TCP connect scanning, protocol evidence, optional ARM64 Nmap/Nuclei analysis and ProjectDiscovery HTTPX web metadata collection.
 
-The app uses native Android UI and Java 17, requires Android 8.0+ (API 26), and does not require root. The current app version is **0.17.4**. Snifkit was previously displayed as Netmap Lite on the Android launcher and Droidmap in the app. Existing installs can update in place using the original signing key for their package. The home screen has two areas: **Wi-Fi** and **Bluetooth**.
+The app uses native Android UI and Java 17, requires Android 8.0+ (API 26), and does not require root. The current app version is **0.17.5**. Snifkit was previously displayed as Netmap Lite on the Android launcher and Droidmap in the app. Existing installs can update in place using the original signing key for their package. The home screen has two areas: **Wi-Fi** and **Bluetooth**.
 
 ## Contents
 
@@ -119,7 +119,7 @@ The explicit allowlist uses only the selected template files. Bundled templates 
 
 OpenAPI, Actuator discovery, Prometheus/Nginx counters, Jolokia version and missing headers are informational. PHP configuration, Actuator environment metadata and credential/configuration exposures are review findings with descriptions explaining their limits and suggested remediation. Sanitized Actuator values are not assumed to contain secrets, and CORS headers alone do not establish data theft. No secret values are extracted into findings. New checks require HTTP 200 plus endpoint-specific response signatures; generic login pages, protected responses and redirects are not positive matches. Each result still requires review in its deployment context.
 
-Exports record selected groups, template filenames and configured counts. `successfulTemplateCount` is unavailable (`null`); configured coverage and process completion are not counts of successful checks. Nuclei has no app-wide execution deadline; use Stop to cancel.
+Exports record selected groups, template filenames and configured counts. `successfulTemplateCount` is unavailable (`null`); configured coverage and process completion are not counts of successful checks. Nuclei has no app-wide execution deadline; use Stop to cancel. Output is bounded to 512 KiB and oversized or malformed result records are reported as partial. Nuclei and HTTPX share endpoint resolution; table-only Nmap service guesses do not authorize web analysis.
 
 See [Nuclei packaging notes](native-tools/NUCLEI.md) and the current [Android workflow](.github/workflows/android.yml) for runtime acquisition.
 

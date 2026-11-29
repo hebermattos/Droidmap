@@ -6,7 +6,7 @@ import java.util.*;
 /** Shared report semantics for cards, filters and the readable full report. */
 final class ReportPresentation {
     enum Status {
-        COMPLETED("Completed"), RUNNING("Running"), FAILED("Failed"), CANCELLED("Cancelled"), NOT_RUN("Not executed"), UNKNOWN("Unknown");
+        COMPLETED("Completed"), PARTIAL("Partial"), RUNNING("Running"), FAILED("Failed"), CANCELLED("Cancelled"), NOT_RUN("Not executed"), UNKNOWN("Unknown");
         final String label;
         Status(String label){this.label=label;}
     }
@@ -24,10 +24,11 @@ final class ReportPresentation {
         Finding(String source,String title,String scope,String evidence) {
             this.source=source;this.title=title;this.scope=scope;this.evidence=evidence;
             String upper=evidence.toUpperCase(Locale.ROOT);
-            boolean negative=upper.contains("NOT VULNERABLE")||upper.contains("NOT_VULNERABLE");
-            boolean reported=!negative&&java.util.regex.Pattern.compile("(?:^|\\bSTATE:\\s*)VULNERABLE\\b").matcher(upper).find();
-            boolean uncertain=upper.contains("ERROR")||upper.contains("TIMED OUT")||upper.contains("COULD NOT")||upper.contains("FAILED");
-            alert=!negative&&(reported||upper.contains("VULNERABLE")||upper.startsWith("REVIEW:"));
+            boolean negative=java.util.regex.Pattern.compile("(?:^|\\bSTATE:\\s*)(?:NOT VULNERABLE|NOT_VULNERABLE)\\b").matcher(upper).find();
+            boolean review=upper.startsWith("REVIEW:")||upper.startsWith("LIKELY VULNERABLE")||upper.startsWith("STATE: LIKELY VULNERABLE");
+            boolean uncertain=upper.contains("ERROR")||upper.contains("TIMED OUT")||upper.contains("COULD NOT")||upper.contains("FAILED")||upper.contains("POSSIBLY VULNERABLE");
+            boolean reported=!negative&&!uncertain&&java.util.regex.Pattern.compile("(?:^|\\bSTATE:\\s*)VULNERABLE\\b").matcher(upper).find();
+            alert=reported||(!negative&&review&&(!uncertain||source.equals("Protocol")));
             assessment=negative?"No vulnerability reported by this check":reported?"Reported vulnerable — confirmation required":alert?"Alert — review required":uncertain?"Inconclusive check":"Informational result";
             action=reported||alert?"Verify the evidence against the vendor advisory. If confirmed, update or restrict the affected service.":uncertain?"Check the diagnostic log and rerun this check.":"Review the evidence; this result is not a complete security assessment.";
         }
@@ -40,6 +41,7 @@ final class ReportPresentation {
         final List<JSONObject> evidence=new ArrayList<>();
         final List<Finding> findings=new ArrayList<>();
         final Status serviceStatus,vulnerabilityStatus,nucleiStatus;
+        final boolean httpxFailure;
         final String serviceMessage,vulnerabilityMessage,serviceOutput,vulnerabilityOutput;
         Device(JSONObject json,Map<String,Set<Integer>> open) {
             this.json=json;ip=json.optString("ip");
@@ -49,10 +51,12 @@ final class ReportPresentation {
             JSONArray items=json.optJSONArray("evidence");
             String service="",vulnerability="",serviceLog="",vulnerabilityLog="";
             boolean hasServiceEvidence=false,hasVulnerabilityEvidence=false,hasNucleiFindings=false;
+            boolean webFailure=false;
             List<Status> nucleiEndpoints=new ArrayList<>();
             if(items!=null)for(int i=0;i<items.length();i++) {
                 JSONObject item=items.optJSONObject(i);if(item==null)continue;evidence.add(item);
                 String source=item.optString("source"),field=item.optString("field"),value=item.optString("value");
+                if(source.startsWith("HTTPX tcp/")&&field.equals("scanStatus")&&isFailure(status(value)))webFailure=true;
                 if(source.equals("Nmap")) {
                     if(field.equals("scanStatus"))service=value;
                     if(field.equals("outputFile"))serviceLog=value;
@@ -87,11 +91,13 @@ final class ReportPresentation {
                 String finding=analysis.optString(i);
                 if(finding.startsWith("Review:"))findings.add(new Finding("Protocol", "Protocol warning","Device",finding));
             }
+            httpxFailure=webFailure;
             serviceMessage=service;vulnerabilityMessage=vulnerability;
             serviceStatus=service.isEmpty()&&(!serviceLog.isEmpty()||hasServiceEvidence)?Status.UNKNOWN:status(service);
             vulnerabilityStatus=vulnerability.isEmpty()&&(!vulnerabilityLog.isEmpty()||hasVulnerabilityEvidence)?Status.UNKNOWN:status(vulnerability);
             serviceOutput=serviceLog;vulnerabilityOutput=vulnerabilityLog;
             nucleiStatus=nucleiEndpoints.contains(Status.FAILED)?Status.FAILED
+                    :nucleiEndpoints.contains(Status.PARTIAL)?Status.PARTIAL
                     :nucleiEndpoints.contains(Status.CANCELLED)?Status.CANCELLED
                     :nucleiEndpoints.contains(Status.RUNNING)?Status.RUNNING
                     :nucleiEndpoints.contains(Status.UNKNOWN)||nucleiEndpoints.contains(Status.NOT_RUN)?Status.UNKNOWN
@@ -142,7 +148,7 @@ final class ReportPresentation {
             links.add(scheme+"://"+host+(standard?"":":"+port)+"/");
         }
         boolean hasAlerts(){for(Finding finding:findings)if(finding.alert)return true;return false;}
-        boolean hasFailures(){return serviceStatus==Status.FAILED||vulnerabilityStatus==Status.FAILED||nucleiStatus==Status.FAILED;}
+        boolean hasFailures(){return httpxFailure||isFailure(serviceStatus)||isFailure(vulnerabilityStatus)||isFailure(nucleiStatus);}
         boolean matches(Filter filter){return filter==Filter.ALL||filter==Filter.ALERTS&&hasAlerts()||filter==Filter.FAILURES&&hasFailures();}
         String vulnerabilitySummary() {
             if(findings.stream().anyMatch(f->f.alert))return "Alerts reported — verification required";
@@ -172,10 +178,12 @@ final class ReportPresentation {
         }
     }
     static void addPort(Set<Integer> ports,String value){try {int port=Integer.parseInt(value);if(port>=1&&port<=65535)ports.add(port);}catch(NumberFormatException ignored){}}
+    static boolean isFailure(Status status){return status==Status.FAILED||status==Status.PARTIAL;}
     static Status status(String value) {
         String lower=value.toLowerCase(Locale.ROOT);
         if(lower.isEmpty())return Status.NOT_RUN;
         if(lower.contains("cancelled")||lower.contains("canceled"))return Status.CANCELLED;
+        if(lower.startsWith("partial")||lower.startsWith("incomplete"))return Status.PARTIAL;
         if(lower.startsWith("failed"))return Status.FAILED;
         if(lower.startsWith("running"))return Status.RUNNING;
         if(lower.startsWith("completed")||lower.startsWith("command finished"))return Status.COMPLETED;

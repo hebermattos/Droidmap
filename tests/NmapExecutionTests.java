@@ -68,6 +68,7 @@ public final class NmapExecutionTests {
         check(capture.get().stderr.equals("warning: test\n"),"preserve warning newlines");
         check(capture.get().exitCode==0&&capture.get().error.isEmpty(),"successful exit status");
         check(capture.get().command.contains("80")&&capture.get().command.contains("192.168.1.10"),"exact target argv retained");
+        fails(runner("printf 'text'","",1024,2,capture),"XML is empty");
         fails(runner("printf 'partial XML'; printf 'permission denied' >&2; exit 7",1024,2,capture),"code 7");
         check(capture.get().exitCode==7&&capture.get().stderr.equals("permission denied"),"nonzero exit retains stderr");
         check(capture.get().stdout.equals("partial XML"),"failed output retained");

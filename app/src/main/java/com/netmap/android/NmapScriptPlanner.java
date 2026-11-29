@@ -6,7 +6,7 @@ import java.util.regex.*;
 /** Safe, protocol-aware NSE selection and failure diagnostics. Never runs brute, exploit or intrusive scripts. */
 final class NmapScriptPlanner {
     private NmapScriptPlanner() {}
-    private static final Pattern FAILURE=Pattern.compile("(?m)^\\s*[|_ ]*([A-Za-z0-9_-]{1,90}):\\s*ERROR:\\s*Script execution failed\\b");
+    private static final Pattern FAILURE=Pattern.compile("(?m)^\\s*[|_ ]*([A-Za-z0-9_-]{1,90}):\\s*ERROR:\\s*(?:Script execution failed|Script execution timed out|Failed to execute script)\\b");
     static List<String> failures(String stdout,String stderr) {
         LinkedHashSet<String> ids=new LinkedHashSet<>();
         for(String output:Arrays.asList(stdout,stderr)) {

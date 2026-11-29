@@ -55,64 +55,51 @@ final class NucleiEnricher {
             String host=entry.getKey();
             Set<Integer> allowedPorts=verifiedPorts.getOrDefault(host,new LinkedHashSet<>());
             if(allowedPorts.isEmpty())continue;
-            SortedMap<Integer,String> services=new TreeMap<>();
-            Set<Integer> opened=new HashSet<>();
             SortedMap<Integer,String> webEndpoints=new TreeMap<>();
-            for(DeviceEvidence.Observation observation:entry.getValue()) {
-                if(observation.source.equals("Nmap")&&observation.field.equals("openPort")&&observation.value.endsWith("/tcp"))
-                    try {opened.add(Integer.parseInt(observation.value.split("/")[0]));}catch(NumberFormatException ignored){}
-                if((observation.source.startsWith("HTTP tcp/")||observation.source.startsWith("HTTPS tcp/")) &&
-                        (observation.field.equals("webUrl")||observation.field.equals("server")||observation.field.equals("httpTitle")))
-                    try {
-                        int slash=observation.source.indexOf('/');
-                        int webPort=Integer.parseInt(observation.source.substring(slash+1));
-                        if(allowedPorts.contains(webPort))
-                            webEndpoints.put(webPort,observation.source.startsWith("HTTPS")?"https":"http");
-                    }catch(NumberFormatException ignored){}
-                if(observation.source.startsWith("Nmap service ")&&observation.field.equals("serviceName"))
-                    try {services.put(Integer.parseInt(observation.source.substring(13)),observation.value);}catch(NumberFormatException ignored){}
-            }
-            for(Map.Entry<Integer,String> service:services.entrySet()) {
-                String name=service.getValue().toLowerCase(Locale.ROOT);
-                if(!opened.contains(service.getKey())||!allowedPorts.contains(service.getKey()))continue;
-                if(name.equals("https")||name.equals("ssl/http")||name.equals("https-alt"))
-                    webEndpoints.putIfAbsent(service.getKey(),"https");
-                else if(name.equals("http")||name.equals("http-alt")||name.equals("http-proxy"))
-                    webEndpoints.putIfAbsent(service.getKey(),"http");
+            for(int port:allowedPorts) {
+                String scheme=WebEndpoints.scheme(entry.getValue(),port);
+                if(!scheme.isEmpty())webEndpoints.put(port,scheme);
             }
             for(Map.Entry<Integer,String> service:webEndpoints.entrySet()) {
                 if(cancelled.getAsBoolean())break;
                 int port=service.getKey();
                 if(!allowedPorts.contains(port))continue;
-                boolean https=service.getValue().equals("https");
-                String address=ScanPlan.isIpv6(host)?"["+ScanPlan.stripZone(host)+"]":host;
-                String url=(https?"https":"http")+"://"+address+":"+port+"/";
-                Process process=null;
+                String url=WebEndpoints.url(service.getValue(),host,port);
+                Process process=null; File output=null;
                 try {
+                    output=File.createTempFile("nuclei-",".jsonl",context.getCacheDir());
                     ProcessBuilder command=new ProcessBuilder(binary.getAbsolutePath(),"-u",url,"-t",templatePaths.toString(),
                             "-jsonl","-silent","-rate-limit","5","-disable-update-check")
                             .directory(runtimeHome)
-                            .redirectErrorStream(true);
+                            .redirectErrorStream(true).redirectOutput(output);
                     command.environment().put("HOME",runtimeHome.getAbsolutePath());
                     command.environment().put("XDG_CONFIG_HOME",new File(runtimeHome,".config").getAbsolutePath());
                     command.environment().put("XDG_CACHE_HOME",runtimeCache.getAbsolutePath());
                     command.environment().put("TMPDIR",context.getCacheDir().getAbsolutePath());
-                    process=command.start();
+                    for(String key:new ArrayList<>(command.environment().keySet()))
+                        if(key.toLowerCase(Locale.ROOT).endsWith("_proxy"))command.environment().remove(key);
+                    process=command.start();process.getOutputStream().close();
                     checked++;
                     log.event("Endpoint "+checked+" • "+url+" • "+templateNames.size()+" configured templates");
                     String endpointStatus="incomplete";
                     StringBuilder errors=new StringBuilder();
-                    // Read until Nuclei exits or the user cancels; no global execution deadline.
-                    BufferedReader reader=new BufferedReader(new InputStreamReader(process.getInputStream()));
-                    while(!cancelled.getAsBoolean()) {
-                        log.tick();
-                        if(!reader.ready()) {
-                            if(process.isAlive()) { Thread.sleep(50);continue; }
-                            // Drain remaining buffered output after process exit.
-                        }
-                        String line=reader.readLine();
-                        if(line==null)break;
-                        if(line.length()>16384)continue;
+                    // Poll the process independently of output framing, retaining bounded partial output.
+                    boolean limited=false;
+                    while(process.isAlive()&&!cancelled.getAsBoolean()) {
+                        if(output.length()>524288){limited=true;break;}
+                        log.tick();Thread.sleep(50);
+                    }
+                    if(limited||cancelled.getAsBoolean()) {
+                        process.destroyForcibly();
+                        process.waitFor(250,java.util.concurrent.TimeUnit.MILLISECONDS);
+                    }
+                    int discarded=0;
+                    if(output.length()>524288)limited=true;
+                    if(!limited)try(InputStream input=new FileInputStream(output);
+                            BufferedReader reader=new BufferedReader(new StringReader(NmapRunner.readBounded(input,524288)))) {
+                    String line;
+                    while((line=reader.readLine())!=null) {
+                        if(line.length()>16384){discarded++;continue;}
                         try {
                             JSONObject result=new JSONObject(line);
                             JSONObject info=result.optJSONObject("info");
@@ -127,13 +114,18 @@ final class NucleiEnricher {
                             found++;
                             log.event("Match • "+severity+" • "+title+" • verification required");
                         } catch(org.json.JSONException ignored) {
-                            log.event("Diagnostic: "+line);
+                            if(line.trim().startsWith("{"))discarded++;
+                            log.event("Diagnostic: "+ToolProgress.clean(line));
                             if(errors.length()<1200)errors.append(line,0,Math.min(line.length(),300)).append(" | ");
                         }
+                    }
                     }
                     if(cancelled.getAsBoolean()) {
                         failed++;endpointStatus="cancelled";process.destroyForcibly();
                         notices.add("Nuclei cancelled for "+url+".");
+                    } else if(limited||discarded>0) {
+                        failed++;endpointStatus="partial";
+                        notices.add("Nuclei output incomplete for "+url+": "+discarded+" discarded records; output limit exceeded="+limited);
                     } else if(process.waitFor()!=0) {
                         failed++;endpointStatus="failed";
                         String detail=errors.length()==0?"no diagnostic output":ToolProgress.clean(errors.toString());
@@ -147,7 +139,7 @@ final class NucleiEnricher {
                     log.event("Failed • "+url+" • "+error.getMessage());
                     evidence.add(host,"Nuclei","endpoint:"+port,service.getValue()+" • failed");
                     notices.add("Nuclei "+host+": "+DeviceEvidence.clean(error.getMessage()==null?error.toString():error.getMessage()));
-                } finally {if(process!=null)process.destroyForcibly();}
+                } finally {if(process!=null)process.destroyForcibly();if(output!=null)output.delete();}
             }
         }
         notices.add("Nuclei coverage: "+NucleiTemplates.summary(coverageMask)+". Configured templates are not a count of successful checks; no matches do not prove absence of vulnerabilities.");
