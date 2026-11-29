@@ -25,10 +25,11 @@ final class ReportPresentation {
             this.source=source;this.title=title;this.scope=scope;this.evidence=evidence;
             String upper=evidence.toUpperCase(Locale.ROOT);
             boolean negative=java.util.regex.Pattern.compile("(?:^|\\bSTATE:\\s*)(?:NOT VULNERABLE|NOT_VULNERABLE)\\b").matcher(upper).find();
-            boolean uncertain=upper.contains("ERROR")||upper.contains("TIMED OUT")||upper.contains("COULD NOT")||upper.contains("FAILED")||upper.contains("POSSIBLY VULNERABLE")||upper.contains("LIKELY VULNERABLE");
+            boolean review=upper.startsWith("REVIEW:")||upper.startsWith("LIKELY VULNERABLE")||upper.startsWith("STATE: LIKELY VULNERABLE");
+            boolean uncertain=upper.contains("ERROR")||upper.contains("TIMED OUT")||upper.contains("COULD NOT")||upper.contains("FAILED")||upper.contains("POSSIBLY VULNERABLE");
             boolean reported=!negative&&!uncertain&&java.util.regex.Pattern.compile("(?:^|\\bSTATE:\\s*)VULNERABLE\\b").matcher(upper).find();
-            alert=reported||(!negative&&!uncertain&&upper.startsWith("REVIEW:"));
-            assessment=uncertain?"Inconclusive check":negative?"No vulnerability reported by this check":reported?"Reported vulnerable — confirmation required":alert?"Alert — review required":"Informational result";
+            alert=reported||(!negative&&review&&(!uncertain||source.equals("Protocol")));
+            assessment=negative?"No vulnerability reported by this check":reported?"Reported vulnerable — confirmation required":alert?"Alert — review required":uncertain?"Inconclusive check":"Informational result";
             action=reported||alert?"Verify the evidence against the vendor advisory. If confirmed, update or restrict the affected service.":uncertain?"Check the diagnostic log and rerun this check.":"Review the evidence; this result is not a complete security assessment.";
         }
     }
